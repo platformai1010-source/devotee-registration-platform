@@ -220,6 +220,8 @@ function hash(str){
 }
 
 /* ---------- configuration ---------- */
+const DEMO_MODE=true; // Static client-side demo only; never use this bypass in production.
+const DEMO_OTP='123456',DEMO_PASS_CODE='123456';
 const DAILY=25000,SLOTCAP=[8334,8333,8333],PRI=[417,417,416],GEN=SLOTCAP.map((c,i)=>c-PRI[i]);
 const TOL=.02,HOLD=300,SECRET='KD-DEMO-SECRET-2026',MAXG=6;
 const SLOTS=[
@@ -503,7 +505,7 @@ async function autoReschedule(p,afterSlot){
 const idMask=(type,num)=>{const d=num.replace(/\s/g,'');return(type==='aadhaar'?'XXXX XXXX ':'••••')+d.slice(-4).toUpperCase()};
 const idLabel=()=>S.nat==='FOR'?t('mustF'):t('m_'+S.idType);
 const certCls=pct=>pct>=40?'D':'P';
-function dupCheck(h){const b=BOOKED[h];if(!b)return null;const pa=PASSES[b.id];if(!pa||pa.status!=='active')return null;
+function dupCheck(h){if(DEMO_MODE)return null;const b=BOOKED[h];if(!b)return null;const pa=PASSES[b.id];if(!pa||pa.status!=='active')return null;
   const lim=b.at+864e5;if(Date.now()<lim)return new Date(lim).toLocaleString(loc(),{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});return null}
 function speak(txt){try{const u=new SpeechSynthesisUtterance(txt);u.lang=S.lang==='hi'?'hi-IN':'en-IN';speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
 function touch(){S.lastAct=Date.now()}
@@ -748,9 +750,24 @@ function showMy(p,note){
   $('#myOut').innerHTML=(note?`<div class="msg ok">${note}</div>`:'')+passHTML(p,'m_')+`<div class="row noprint" style="margin-top:14px"><button class="btn saf" data-a="myRes">${t('myRes')}</button><button class="btn danger" data-a="myCancel">${t('cancel')}</button></div>`;
   drawQR(p,'m_');
 }
-function findPass(){
-  const c=(F.myCode||'').trim().toUpperCase(),m=(F.myMob||'').trim();
-  return Object.values(PASSES).find(x=>x.status==='active'&&(x.id===c||x.code===c)&&x.mobile.slice(-4)===m)||null;
+async function getDemoPass(){
+  if(!DEMO_PASS){
+    const p={id:'KDDEMO01',status:'active',created:Date.now(),name:'Ramesh Joshi',mobile:'9876501234',
+      email:'demo@example.com',date:DATES[0],slot:0,n:2,cat:'G',foreign:false,
+      idHash:'DEMO-IDENTITY-KD-001',idMask:'XXXX XXXX 4321',idType:'aadhaar',
+      alloc:{p:0,g:2},assist:'none',from:'n',attendant:false};
+    await seal(p);p.code=DEMO_PASS_CODE;DEMO_PASS=p;PASSES[p.id]=p;
+  }
+  return DEMO_PASS;
+}
+let DEMO_PASS=null;
+async function findPass(){
+  const codeEl=$('#myCode'),mobEl=$('#myMob');
+  const c=String(codeEl?codeEl.value:(F.myCode||'')).trim().replace(/\\s+/g,'').toUpperCase();
+  const m=String(mobEl?mobEl.value:(F.myMob||'')).trim();
+  F.myCode=c;F.myMob=m;
+  if(DEMO_MODE&&c===DEMO_PASS_CODE)return await getDemoPass();
+  return Object.values(PASSES).find(x=>x.status==='active'&&(x.id===c||x.code===c)&&String(x.mobile||'').slice(-4)===m)||null;
 }
 let MYP=null;
 
@@ -976,8 +993,8 @@ const A={
  print(){window.print()},
  another(){resetSession(false);renderBook()},
  cancelMine(){const p=S.lastPass;if(!p)return;cancelPass(p);$('#bookBody').innerHTML=`<div class="msg ok">${t('cancelled')}</div><button class="btn" data-a="another">${t('another')}</button>`},
- myFind(){const p=findPass();MYP=p;if(!p){$('#myOut').innerHTML=`<div class="msg err" role="alert">${t('eMy')}</div>`;return}showMy(p)},
- myLatest(){const p=S.lastPass;if(p){F.myCode=p.id;F.myMob=p.mobile.slice(-4);renderMy();A.myFind()}else{$('#myOut').innerHTML=`<div class="msg err">${t('eMy')}</div>`}},
+ async myFind(){try{const p=await findPass();MYP=p;if(!p){$('#myOut').innerHTML=`<div class="msg err" role="alert">${t('eMy')}</div>`;return}showMy(p,p.id==='KDDEMO01'?'Demo pass loaded. Sample devotee data is fictional.':'')}catch(err){console.error('My Pass lookup failed:',err);$('#myOut').innerHTML='<div class="msg err" role="alert">Demo pass could not be loaded. Please retry.</div>'}},
+ async myLatest(){try{const p=S.lastPass||await getDemoPass();F.myCode=p.code||p.id;F.myMob=String(p.mobile||'').slice(-4);renderMy();MYP=p;showMy(p,'Demo pass loaded. Sample devotee data is fictional.')}catch(err){console.error('Demo pass load failed:',err);const out=$('#myOut');if(out)out.innerHTML='<div class="msg err" role="alert">Demo pass could not be loaded. Please reload the page and retry.</div>'}},
  async myRes(){const p=MYP;if(!p)return;const r=await autoReschedule(p);
    if(r.ok){showMy(p,t('reDone',{d:fmtD(r.date,true),s:slotName(r.slot)+' '+slotTime(r.slot)}))}else{$('#myOut').insertAdjacentHTML('afterbegin',`<div class="msg err">${t('reNone')}</div>`)}},
  myCancel(){const p=MYP;if(!p)return;cancelPass(p);$('#myOut').innerHTML=`<div class="msg ok">${t('cancelled')}</div>`;MYP=null},
